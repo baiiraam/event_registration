@@ -1,3 +1,4 @@
+# app/database.py
 from collections.abc import Generator
 
 from pydantic_settings import BaseSettings, SettingsConfigDict

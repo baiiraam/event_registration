@@ -1,3 +1,4 @@
+# tests/test_setup.py
 def test_health_check(client):
     response = client.get("/health")
 

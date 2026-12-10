@@ -1,3 +1,4 @@
+# app/routers/events.py
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError

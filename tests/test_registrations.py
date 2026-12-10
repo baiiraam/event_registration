@@ -1,3 +1,4 @@
+# tests/test_registrations.py
 def create_event(client, capacity=2):
     response = client.post(
         "/events/",

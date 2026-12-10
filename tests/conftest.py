@@ -1,3 +1,4 @@
+# tests/conftest.py
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_settings import BaseSettings, SettingsConfigDict
