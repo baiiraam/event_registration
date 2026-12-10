@@ -2,20 +2,9 @@
 
 A RESTful API built with **FastAPI, PostgreSQL, and SQLAlchemy** for managing events and participant registrations.
 
-The application supports event creation, participant registration, duplicate prevention, capacity enforcement, and event information retrieval. It uses PostgreSQL transactions and row-level locking to protect event capacity when multiple registration requests arrive concurrently.
+Supports event creation, participant registration, duplicate prevention, capacity enforcement, and event info retrieval. Uses PostgreSQL row-level locking to protect event capacity under concurrent registration requests.
 
-## Features
-
-- Create events with a name, date, and registration capacity.
-- Register participants for existing events.
-- Validate participant information and email addresses.
-- Prevent duplicate registrations for the same event.
-- Enforce event capacity under concurrent requests.
-- Retrieve event details, including registration counts and remaining spaces.
-- Persist data in PostgreSQL.
-- Automated tests covering API behavior, database operations, and concurrency.
-
-## Technology Stack
+## Tech Stack
 
 | Component | Technology |
 |---|---|
@@ -24,10 +13,10 @@ The application supports event creation, participant registration, duplicate pre
 | Database | PostgreSQL 17 |
 | ORM | SQLAlchemy 2.0 |
 | Validation | Pydantic |
-| Database driver | Psycopg |
+| DB driver | Psycopg |
 | Dependency management | uv |
 | Containerization | Docker Compose |
-| Testing | pytest, HTTPX, pytest-cov |
+| Testing | pytest, HTTPX |
 | Code quality | Ruff |
 
 ## Project Structure
@@ -35,26 +24,24 @@ The application supports event creation, participant registration, duplicate pre
 ```text
 event_registration_api/
 ├── app/
-│   ├── __init__.py
 │   ├── main.py
 │   ├── database.py
 │   ├── models.py
 │   ├── schemas.py
 │   └── routers/
-│       ├── __init__.py
 │       └── events.py
+├── scripts/
+│   └── concurrency_check.py   # manual end-to-end concurrency check
 ├── tests/
-│   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_database.py
 │   ├── test_events.py
 │   ├── test_registrations.py
-│   └── concurrency_check.py
+│   └── test_setup.py
 ├── docker-compose.yml
 ├── pyproject.toml
 ├── uv.lock
 ├── .env.example
-├── .gitignore
 └── README.md
 ```
 
@@ -62,109 +49,54 @@ event_registration_api/
 
 ### Prerequisites
 
-- Python 3.12
-- Docker and Docker Compose
-- uv
+Python 3.12, Docker + Docker Compose, uv.
 
-### 1. Clone the repository
+### 1. Clone and configure
 
 ```bash
 git clone <repository-url>
 cd event_registration_api
-```
-
-### 2. Configure environment variables
-
-Create a local `.env` file using the example:
-
-```bash
 cp .env.example .env
 ```
 
-On Windows Command Prompt, use:
-
-```cmd
-copy .env.example .env
-```
-
-Configure the database connection:
+`.env`:
 
 ```env
 DATABASE_URL=postgresql+psycopg://event_user:event_password@localhost:5432/event_db
 TEST_DATABASE_URL=postgresql+psycopg://event_user:event_password@localhost:5432/event_test_db
 ```
 
-The test database must be separate from the development database.
-
-### 3. Start PostgreSQL
+### 2. Start PostgreSQL
 
 ```bash
 docker compose up -d
 ```
 
-The Docker Compose configuration starts PostgreSQL and uses a persistent volume for database storage.
-
-### 4. Create the test database
-
-The test database is used by the automated test suite.
-
-Connect to PostgreSQL:
+### 3. Create the test database
 
 ```bash
 docker exec -it event_registration_db psql -U event_user -d event_db
 ```
 
-Create the database:
-
 ```sql
 CREATE DATABASE event_test_db;
-```
-
-Exit:
-
-```sql
 \q
 ```
 
-### 5. Install dependencies
+### 4. Install dependencies and run
 
 ```bash
 uv sync
-```
-
-### 6. Start the API
-
-```bash
 uv run uvicorn app.main:app --reload
 ```
 
-The API will be available at:
-
-```text
-http://127.0.0.1:8000
-```
-
-Interactive API documentation:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-Health check:
-
-```text
-http://127.0.0.1:8000/health
-```
+- API: http://127.0.0.1:8000
+- Docs: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/health
 
 ## API Endpoints
 
-### 1. Create an event
-
-**POST** `/events/`
-
-Creates a new event.
-
-Request:
+### 1. Create an event — `POST /events/`
 
 ```json
 {
@@ -174,21 +106,9 @@ Request:
 }
 ```
 
-Successful response: `201 Created`
+`201 Created`. Validation: non-empty name (≤255 chars), `capacity > 0`, date must include timezone.
 
-Validation includes:
-- Event name must not be empty.
-- Event name cannot exceed 255 characters.
-- Capacity must be greater than zero.
-- Event date must include timezone information.
-
-### 2. Register a participant
-
-**POST** `/events/{event_id}/registrations`
-
-Registers a participant for an existing event.
-
-Request:
+### 2. Register a participant — `POST /events/{event_id}/registrations`
 
 ```json
 {
@@ -197,25 +117,16 @@ Request:
 }
 ```
 
-Successful response: `201 Created`
-
-Possible error responses:
+`201 Created`.
 
 | Status | Description |
 |---|---|
 | 404 | Event does not exist |
 | 409 | Participant already registered |
-| 409 | Event has reached its capacity |
-| 409 | Database constraint conflict |
+| 409 | Event has reached capacity |
 | 422 | Invalid request data |
 
-### 3. Retrieve event details
-
-**GET** `/events/{event_id}`
-
-Returns event information and registration statistics.
-
-Example response:
+### 3. Retrieve event details — `GET /events/{event_id}`
 
 ```json
 {
@@ -228,195 +139,75 @@ Example response:
 }
 ```
 
-Returns `404 Not Found` if the event does not exist.
+`404 Not Found` if the event does not exist.
 
 ## Database Design
 
-The application uses two relational tables:
+**Events:** `id`, `name`, `date`, `capacity`, `created_at`.
 
-**Events**
-- `id`: Primary key.
-- `name`: Event name.
-- `date`: Timezone-aware event date.
-- `capacity`: Maximum number of participants.
-- `created_at`: Record creation timestamp.
+**Registrations:** `id`, `event_id` (FK), `name`, `email`, `created_at`.
 
-**Registrations**
-- `id`: Primary key.
-- `event_id`: Foreign key referencing the event.
-- `name`: Participant name.
-- `email`: Participant email.
-- `created_at`: Record creation timestamp.
-
-A unique database constraint on `(event_id, email)` prevents the same email address from being registered more than once for an event.
-
-The `event_id` foreign key establishes the relationship between events and registrations.
+- `UniqueConstraint(event_id, email)` prevents duplicate registrations.
+- `CheckConstraint(capacity > 0)` enforces positive capacity at the DB level.
 
 ## Concurrency Handling
 
-A critical requirement is preventing an event from exceeding its registration capacity when multiple requests arrive simultaneously.
-
-A simple approach of counting registrations and then inserting a new record is insufficient under concurrent execution.
-
-For example, consider an event with one remaining seat. Two requests could independently read the same registration count and both conclude that a seat is available.
-
-This creates a race condition.
+A naive "count then insert" approach is unsafe: two requests can both read the same count and both conclude a seat is available.
 
 ### Implemented solution
 
-The registration operation uses PostgreSQL's row-level locking through SQLAlchemy's `SELECT ... FOR UPDATE`.
+The registration endpoint uses PostgreSQL row-level locking via `SELECT ... FOR UPDATE` on the event row. The transaction:
 
-The transaction follows this sequence:
+1. Locks the event row.
+2. Verifies the event exists.
+3. Checks for duplicate email.
+4. Counts existing registrations.
+5. Compares count against capacity.
+6. Inserts the registration if a seat is free.
+7. Commits and releases the lock.
 
-1. Acquire a row-level lock on the requested event.
-2. Verify that the event exists.
-3. Check whether the participant is already registered.
-4. Count existing registrations.
-5. Compare the registration count against event capacity.
-6. Insert the registration if a seat is available.
-7. Commit the transaction and release the lock.
+Concurrent registrations for the same event are serialized by the lock. The `(event_id, email)` unique constraint is a second line of defense against duplicates.
 
-Concurrent registration requests for the same event must wait for the transaction holding the event lock to finish.
+### How to verify the race condition
 
-Under PostgreSQL's default `READ COMMITTED` isolation level, the subsequent count query sees registrations committed by earlier transactions.
+The pytest suite (`tests/test_registrations.py::test_concurrent_registrations_for_last_seat`) covers the basic case. For a true end-to-end check against a running server:
 
-The unique `(event_id, email)` constraint provides an additional database-level guarantee against duplicate registrations.
+```bash
+# terminal 1
+uv run uvicorn app.main:app
 
-If a transaction fails, it is rolled back.
+# terminal 2
+python scripts/concurrency_check.py
+```
 
-### Concurrency testing
-
-The test suite includes a concurrent registration test in which two participants attempt to register for an event with only one available seat.
-
-The expected result is:
-- One successful registration (`201 Created`).
-- One rejected registration (`409 Conflict`).
-- Exactly one participant registered in the database.
+The script creates an event with capacity 1, fires two concurrent registration requests, and asserts the result is exactly one `201` and one `409`.
 
 ## Testing
-
-The project uses pytest and a dedicated PostgreSQL test database.
-
-Run the complete test suite:
 
 ```bash
 uv run pytest -v
 ```
 
-Run tests with coverage:
+Tests cover event creation/retrieval, input validation, registration, duplicate prevention, capacity enforcement, transaction rollback, and the health check. Fixtures reset the test database between tests — **never point `TEST_DATABASE_URL` at a real database**.
 
-```bash
-uv run pytest --cov=app --cov-report=term-missing
-```
+## Answers to the Two Questions
 
-The tests cover:
+### Q1: What happens if two people try to register for the last seat at the same time?
 
-- Event creation and retrieval.
-- Input validation.
-- Registration and duplicate prevention.
-- Event capacity enforcement.
-- Concurrent registration attempts.
-- Database integrity errors.
-- Transaction rollback behavior.
-- Health check endpoint.
+The registration endpoint acquires a row-level lock on the event (`SELECT ... FOR UPDATE`) before checking capacity. One request acquires the lock first, sees `registered_count == capacity - 1`, inserts the registration, commits, and releases the lock with a `201 Created`. The second request then acquires the lock, sees `registered_count == capacity`, and returns `409 Conflict` without inserting. This is enforced at the database level, not in application memory, so it holds across multiple app instances. The `(event_id, email)` unique constraint provides an additional guarantee against duplicate registrations even if the capacity check were bypassed.
 
-The test suite uses real PostgreSQL integration tests for database behavior and mocks for selected database failure scenarios.
+### Q2: What breaks first with 100,000 registrations in one minute, and how would you fix it?
 
-**Important:** The test fixtures reset database tables between tests. Never configure `TEST_DATABASE_URL` to point to a database containing production or development data.
-
-## Scaling Considerations: 100,000 Registrations per Minute
-
-A throughput of 100,000 registrations per minute corresponds to approximately **1,667 registration requests per second**.
-
-The current implementation focuses on correctness and transactional consistency. It has not been benchmarked to demonstrate that it can sustain this throughput.
-
-Supporting this workload would require additional architectural and infrastructure improvements.
-
-### 1. Horizontal application scaling
-
-Deploy multiple stateless FastAPI application instances behind a load balancer.
-
-This allows incoming requests to be distributed across application instances rather than relying on a single process.
-
-### 2. Database optimization
-
-The database would need to be optimized for high-throughput transactional workloads.
-
-Potential improvements include:
-- Connection pooling and connection pool management.
-- PgBouncer for connection pooling.
-- Query optimization and appropriate indexing.
-- Database monitoring and performance analysis.
-- Read replicas for suitable read-heavy workloads.
-
-### 3. Asynchronous processing
-
-Introduce a message broker such as Kafka or RabbitMQ to decouple request acceptance from registration processing.
-
-A possible architecture:
-
-```text
-Clients
-   |
-   v
-Load Balancer
-   |
-   v
-FastAPI Instances
-   |
-   v
-Message Broker
-   |
-   v
-Registration Workers
-   |
-   v
-PostgreSQL
-```
-
-The API could acknowledge accepted requests with `202 Accepted`, while background workers process registration requests.
-
-The system would need a registration status mechanism so clients can determine whether their registration was confirmed or rejected.
-
-Capacity enforcement must remain atomic. Introducing a queue does not, by itself, prevent overbooking.
-
-### 4. Idempotency
-
-Introduce idempotency keys to protect against duplicate processing when clients retry requests because of network failures or timeouts.
-
-### 5. Database contention
-
-The current row-level locking strategy serializes registration transactions for the same event.
-
-For events receiving very high registration traffic, this event-level lock may become a bottleneck.
-
-Potential alternatives include atomic conditional database updates, carefully designed reservation mechanisms, or partitioning workloads across independently managed capacity pools.
-
-Any alternative must preserve the invariant that confirmed registrations never exceed event capacity.
-
-### 6. Load testing and observability
-
-Before claiming support for the target throughput, conduct load testing with tools such as Locust or k6.
-
-Measure:
-- Requests per second.
-- Response latency (p50, p95, p99).
-- Error rate.
-- Database connection utilization.
-- Lock contention.
-- Queue processing latency.
-
-Use monitoring and distributed tracing to identify bottlenecks and validate performance under realistic traffic.
-
----
+100,000/min ≈ 1,667 requests/second. The first problem is **lock contention on a single event row**: because `SELECT ... FOR UPDATE` serializes every registration for a given event, all requests for one popular event queue on a single row. The SQLAlchemy connection pool (default `pool_size=5, max_overflow=10`) exhausts almost immediately, and requests begin timing out before the database is meaningfully loaded. I would address this in layers: (1) pool tuning and PgBouncer in front of Postgres to absorb connection churn; (2) horizontal scaling of stateless FastAPI instances behind a load balancer; (3) for extreme cases, replace the per-event lock with an atomic conditional `UPDATE` on a `remaining_seats` counter, which avoids holding a row lock for the whole transaction; (4) if the workload is still too large for a single Postgres row, shard capacity across multiple "seat pool" rows. Introducing a message queue (Kafka/RabbitMQ) would help with burst absorption and idempotency, but it does not by itself remove the contention — capacity enforcement must remain atomic regardless of the queue.
 
 ## Limitations
 
-- The current implementation has not been benchmarked for 100,000 registrations per minute.
-- The current concurrency strategy serializes registrations for the same event.
-- Database schema creation uses SQLAlchemy `create_all`; a production deployment should use a migration tool such as Alembic.
-- Authentication, authorization, and rate limiting are outside the current assignment scope.
+- Not benchmarked for 100,000 registrations/minute.
+- Row-level locking serializes registrations per event; the lock is the throughput ceiling.
+- Email normalization is enforced in application code only (the DB unique constraint is case-sensitive).
+- Schema is created via `create_all`; production should use Alembic.
+- Auth, rate limiting, and idempotency keys are out of scope.
 
 ## License
 
-This project was developed as a technical assignment.
+Developed as a technical assignment.
