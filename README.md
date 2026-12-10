@@ -1,3 +1,5 @@
+A little reminder: The tests will not work until you spin up a database (run docker compose).  
+
 # Event Registration API
 
 A RESTful API built with **FastAPI, PostgreSQL, and SQLAlchemy** for managing events and participant registrations.
